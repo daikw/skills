@@ -1,7 +1,7 @@
 #!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.12"
-# dependencies = ["httpx>=0.27"]
+# dependencies = []
 # ///
 """x-search — xAI x_search Agent Tool wrapper, CLI only.
 
@@ -11,7 +11,9 @@ Subcommands:
 
 Credential resolution:
   XAI_API_KEY                     Optional direct export.
-  DOTENV_PRIVATE_KEY              Optional key for ~/.config/dotenvx/.env.
+  DOTENV_PRIVATE_KEY_XSEARCH      Optional key for
+                                  ~/.config/x-search/.env.xsearch.
+                                  Otherwise dotenvx uses the adjacent .env.keys.
   XAI_MODEL                       Optional override (default: grok-4.3).
 
 Used as a Claude Code skill (daikw:x-search) and from shell / cron / scripts
@@ -21,15 +23,15 @@ over crowding the LLM tool list.
 from __future__ import annotations
 
 import argparse
-import asyncio
+from datetime import date
 import json
 import os
 from pathlib import Path
-import subprocess
+import re
 import sys
 from typing import Optional
-
-import httpx
+import urllib.error
+import urllib.request
 
 XAI_API_BASE = "https://api.x.ai/v1"
 # grok-4-1-fast is deprecated since 2026-05-15 and silently redirects to
@@ -48,32 +50,22 @@ def _bootstrap_dotenvx() -> None:
     if os.environ.get("X_SEARCH_DOTENVX_BOOTSTRAPPED") == "1":
         return
 
-    env = os.environ.copy()
-    if not env.get("DOTENV_PRIVATE_KEY"):
-        try:
-            private_key = subprocess.check_output(
-                ["op", "read", "op://Personal/dotenvx-private-key/credential"],
-                text=True,
-                stderr=subprocess.DEVNULL,
-            ).strip()
-        except Exception:
-            private_key = ""
-        if private_key:
-            env["DOTENV_PRIVATE_KEY"] = private_key
-
-    if not env.get("DOTENV_PRIVATE_KEY"):
+    dotenv_file = Path.home() / ".config/x-search/.env.xsearch"
+    if not dotenv_file.is_file():
         return
 
+    env = os.environ.copy()
     env["X_SEARCH_DOTENVX_BOOTSTRAPPED"] = "1"
-    dotenv_file = str(Path.home() / ".config/dotenvx/.env")
     os.execvpe(
         "dotenvx",
         [
             "dotenvx",
             "run",
             "-f",
-            dotenv_file,
+            str(dotenv_file),
+            "--no-native",
             "--quiet",
+            "--strict",
             "--",
             sys.argv[0],
             *sys.argv[1:],
@@ -88,13 +80,23 @@ def _get_api_key() -> str:
     if not key or key.startswith("encrypted:"):
         raise RuntimeError(
             "XAI_API_KEY not set or still encrypted. Expected dotenvx to "
-            "decrypt ~/.config/dotenvx/.env using DOTENV_PRIVATE_KEY from "
-            "1Password item op://Personal/dotenvx-private-key/credential."
+            "decrypt ~/.config/x-search/.env.xsearch using "
+            "DOTENV_PRIVATE_KEY_XSEARCH or the adjacent .env.keys."
         )
     return key
 
 
-async def _call_responses_api(
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Never follow redirects: the request carries the API key."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
+def _call_responses_api(
     user_prompt: str,
     *,
     x_search_config: Optional[dict] = None,
@@ -108,14 +110,17 @@ async def _call_responses_api(
         "input": [{"role": "user", "content": user_prompt}],
         "tools": [x_search_tool],
     }
-    headers = {
-        "Authorization": f"Bearer {api_key}",
-        "Content-Type": "application/json",
-    }
-    async with httpx.AsyncClient(timeout=DEFAULT_TIMEOUT) as client:
-        resp = await client.post(f"{XAI_API_BASE}/responses", headers=headers, json=body)
-        resp.raise_for_status()
-        data = resp.json()
+    request = urllib.request.Request(
+        f"{XAI_API_BASE}/responses",
+        data=json.dumps(body).encode(),
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+    )
+    with _OPENER.open(request, timeout=DEFAULT_TIMEOUT) as resp:
+        data = json.loads(resp.read())
 
     text_parts: list[str] = []
     for item in data.get("output", []):
@@ -131,27 +136,25 @@ async def _call_responses_api(
     return json.dumps(data, indent=2, ensure_ascii=False)
 
 
-def _handle_error(e: Exception) -> str:
-    if isinstance(e, httpx.HTTPStatusError):
-        status = e.response.status_code
-        if status == 401:
-            return json.dumps(
-                {"error": "Authentication failed. Check XAI_API_KEY.", "status": 401}
-            )
-        if status == 429:
-            return json.dumps(
-                {"error": "Rate limit exceeded. Please wait before retrying.", "status": 429}
-            )
-        try:
-            detail = e.response.json()
-        except Exception:
-            detail = e.response.text
-        return json.dumps({"error": f"API failed status={status}", "detail": str(detail)})
-    if isinstance(e, httpx.TimeoutException):
-        return json.dumps({"error": "Request timed out. Try again later."})
+def _error_message(e: Exception) -> str:
+    """Describe a failure without echoing response bodies or credentials."""
+    if isinstance(e, urllib.error.HTTPError):
+        if e.code == 401:
+            return "Authentication failed (status 401). Check XAI_API_KEY."
+        if e.code == 429:
+            return "Rate limit exceeded (status 429). Wait before retrying."
+        if 300 <= e.code < 400:
+            return f"Unexpected redirect (status {e.code}); not followed."
+        return f"API request failed (status {e.code})."
+    if isinstance(e, TimeoutError):
+        return "Request timed out. Try again later."
+    if isinstance(e, urllib.error.URLError):
+        return f"Could not reach the API: {type(e.reason).__name__}."
     if isinstance(e, RuntimeError):
-        return json.dumps({"error": str(e)})
-    return json.dumps({"error": f"{type(e).__name__}: {e}"})
+        return str(e)
+    if isinstance(e, json.JSONDecodeError):
+        return "API returned a response that is not JSON."
+    return f"Unexpected failure: {type(e).__name__}."
 
 
 def _build_x_search_config(
@@ -173,7 +176,7 @@ def _build_x_search_config(
     return cfg or None
 
 
-async def search_posts(
+def search_posts(
     query: str,
     *,
     max_results: int = MAX_RESULTS_DEFAULT,
@@ -182,23 +185,20 @@ async def search_posts(
     to_date: Optional[str] = None,
     response_format: str = "markdown",
 ) -> str:
-    try:
-        lang_part = f" Filter to {language} language posts only." if language else ""
-        fmt = "JSON" if response_format == "json" else "markdown"
-        prompt = (
-            f"Search X (Twitter) for posts about: {query}\n"
-            f"Return up to {max_results} recent and relevant posts.{lang_part}\n"
-            f"For each post include: author @username, display name, post text, "
-            f"date/time, and engagement metrics (likes, reposts, replies) if available.\n"
-            f"Format the output as {fmt}."
-        )
-        cfg = _build_x_search_config(from_date=from_date, to_date=to_date)
-        return await _call_responses_api(prompt, x_search_config=cfg)
-    except Exception as e:
-        return _handle_error(e)
+    lang_part = f" Filter to {language} language posts only." if language else ""
+    fmt = "JSON" if response_format == "json" else "markdown"
+    prompt = (
+        f"Search X (Twitter) for posts about: {query}\n"
+        f"Return up to {max_results} recent and relevant posts.{lang_part}\n"
+        f"For each post include: author @username, display name, post text, "
+        f"date/time, and engagement metrics (likes, reposts, replies) if available.\n"
+        f"Format the output as {fmt}."
+    )
+    cfg = _build_x_search_config(from_date=from_date, to_date=to_date)
+    return _call_responses_api(prompt, x_search_config=cfg)
 
 
-async def get_user_posts(
+def get_user_posts(
     username: str,
     *,
     max_results: int = MAX_RESULTS_DEFAULT,
@@ -207,29 +207,56 @@ async def get_user_posts(
     to_date: Optional[str] = None,
     response_format: str = "markdown",
 ) -> str:
-    try:
-        topic_part = f" Focus on posts related to: {topic_filter}." if topic_filter else ""
-        fmt = "JSON" if response_format == "json" else "markdown"
-        prompt = (
-            f"Find recent posts from X (Twitter) user @{username}.\n"
-            f"Return up to {max_results} of their most recent posts.{topic_part}\n"
-            f"For each post include: post text, date/time, and engagement metrics "
-            f"(likes, reposts, replies) if available.\n"
-            f"Format the output as {fmt}."
-        )
-        cfg = _build_x_search_config(
-            from_date=from_date, to_date=to_date, allowed_handles=[username]
-        )
-        return await _call_responses_api(prompt, x_search_config=cfg)
-    except Exception as e:
-        return _handle_error(e)
+    topic_part = f" Focus on posts related to: {topic_filter}." if topic_filter else ""
+    fmt = "JSON" if response_format == "json" else "markdown"
+    prompt = (
+        f"Find recent posts from X (Twitter) user @{username}.\n"
+        f"Return up to {max_results} of their most recent posts.{topic_part}\n"
+        f"For each post include: post text, date/time, and engagement metrics "
+        f"(likes, reposts, replies) if available.\n"
+        f"Format the output as {fmt}."
+    )
+    cfg = _build_x_search_config(
+        from_date=from_date, to_date=to_date, allowed_handles=[username]
+    )
+    return _call_responses_api(prompt, x_search_config=cfg)
 
 
 def _limit(value: str) -> int:
-    n = int(value)
+    try:
+        n = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError("--limit must be between 1 and 30") from None
     if not 1 <= n <= 30:
         raise argparse.ArgumentTypeError("--limit must be between 1 and 30")
     return n
+
+
+def _handle(value: str) -> str:
+    # X handles are 1-15 characters of letters, digits and underscore.
+    name = value.removeprefix("@")
+    if not re.fullmatch(r"[A-Za-z0-9_]{1,15}", name):
+        raise argparse.ArgumentTypeError("username must be an X handle (letters, digits, _; up to 15)")
+    return name
+
+
+def _iso_date(value: str) -> str:
+    try:
+        return date.fromisoformat(value).isoformat()
+    except ValueError:
+        raise argparse.ArgumentTypeError("date must be YYYY-MM-DD") from None
+
+
+def _language(value: str) -> str:
+    if not re.fullmatch(r"[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})?", value):
+        raise argparse.ArgumentTypeError("language must be a code such as 'ja' or 'en'")
+    return value
+
+
+def _text(value: str) -> str:
+    if not value.strip():
+        raise argparse.ArgumentTypeError("must not be empty")
+    return value
 
 
 def _build_parser() -> argparse.ArgumentParser:
@@ -240,44 +267,52 @@ def _build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p = sub.add_parser("search", help="Search posts by keyword / hashtag / topic")
-    p.add_argument("query", help="Search query (keywords, hashtags, or natural language)")
+    p.add_argument("query", type=_text, help="Search query (keywords, hashtags, or natural language)")
     p.add_argument("--limit", "-n", type=_limit, default=MAX_RESULTS_DEFAULT, metavar="1-30")
-    p.add_argument("--language", "-l", help="e.g. 'ja' or 'en'")
-    p.add_argument("--from-date", dest="from_date", metavar="YYYY-MM-DD")
-    p.add_argument("--to-date", dest="to_date", metavar="YYYY-MM-DD")
+    p.add_argument("--language", "-l", type=_language, help="e.g. 'ja' or 'en'")
+    p.add_argument("--from-date", dest="from_date", type=_iso_date, metavar="YYYY-MM-DD")
+    p.add_argument("--to-date", dest="to_date", type=_iso_date, metavar="YYYY-MM-DD")
     p.add_argument("--format", choices=["markdown", "json"], default="markdown")
 
     p = sub.add_parser("user", help="Recent posts from a specific user")
-    p.add_argument("username", help="username without @")
+    p.add_argument("username", type=_handle, help="X handle, with or without @")
     p.add_argument("--limit", "-n", type=_limit, default=MAX_RESULTS_DEFAULT, metavar="1-30")
-    p.add_argument("--filter", dest="topic_filter", help="optional topic filter")
-    p.add_argument("--from-date", dest="from_date", metavar="YYYY-MM-DD")
-    p.add_argument("--to-date", dest="to_date", metavar="YYYY-MM-DD")
+    p.add_argument("--filter", dest="topic_filter", type=_text, help="optional topic filter")
+    p.add_argument("--from-date", dest="from_date", type=_iso_date, metavar="YYYY-MM-DD")
+    p.add_argument("--to-date", dest="to_date", type=_iso_date, metavar="YYYY-MM-DD")
     p.add_argument("--format", choices=["markdown", "json"], default="markdown")
 
     return parser
 
 
 def main() -> int:
-    args = _build_parser().parse_args()
-    if args.cmd == "search":
-        print(asyncio.run(search_posts(
-            args.query,
-            max_results=args.limit,
-            language=args.language,
-            from_date=args.from_date,
-            to_date=args.to_date,
-            response_format=args.format,
-        )))
-    elif args.cmd == "user":
-        print(asyncio.run(get_user_posts(
-            args.username.lstrip("@"),
-            max_results=args.limit,
-            topic_filter=args.topic_filter,
-            from_date=args.from_date,
-            to_date=args.to_date,
-            response_format=args.format,
-        )))
+    parser = _build_parser()
+    args = parser.parse_args()
+    if args.from_date and args.to_date and args.from_date > args.to_date:
+        parser.error("--from-date must not be after --to-date")
+    try:
+        if args.cmd == "search":
+            result = search_posts(
+                args.query,
+                max_results=args.limit,
+                language=args.language,
+                from_date=args.from_date,
+                to_date=args.to_date,
+                response_format=args.format,
+            )
+        else:
+            result = get_user_posts(
+                args.username,
+                max_results=args.limit,
+                topic_filter=args.topic_filter,
+                from_date=args.from_date,
+                to_date=args.to_date,
+                response_format=args.format,
+            )
+    except Exception as e:
+        print(json.dumps({"error": _error_message(e)}), file=sys.stderr)
+        return 1
+    print(result)
     return 0
 
 
