@@ -1,6 +1,6 @@
 # サプライチェーンセキュリティ セットアップガイド
 
-AI エージェントによるサプライチェーン攻撃の誘発を防ぐための、ルール・フックの導入手順。
+AI エージェントによるサプライチェーン攻撃の誘発を防ぐための、ルールとフックの導入手順。
 
 ## 構成要素
 
@@ -90,7 +90,7 @@ chmod +x ~/.claude/hooks/supply_chain_guard.py
 }
 ```
 
-既に `PreToolUse` の `Bash` matcher がある場合は、`hooks` 配列にエントリを追加する。
+すでに `PreToolUse` の `Bash` matcher がある場合は、`hooks` 配列にエントリを追加する。
 
 ## Step 4: 動作確認
 
@@ -160,7 +160,7 @@ FROM python:3.13-slim@sha256:<actual-digest>
 
 ## 端末全体の追加設定（オプション）
 
-エージェント外でも防御を入れたい場合:
+エージェント外でも防御を適用したい場合:
 
 ```bash
 # Corepack 有効化（パッケージマネージャのバージョン固定）
@@ -184,8 +184,8 @@ corepack enable
 
 ### PostToolUse で lockfile 未更新の警告が出る
 
-`package.json` を編集した直後に出る場合は正常動作。`pnpm install` / `npm install` を実行して lockfile を更新すれば解消する。
+`package.json` を編集した直後に出る場合は正常な動作である。`pnpm install` / `npm install` を実行して lockfile を更新すれば解消する。
 
 ### deny されたコマンドを本当に実行したい
 
-フックは Claude Code のエージェント向け。人間が直接ターミナルで実行する場合はフックを通らないので、`npx` 等を直接使うことは可能。ただし lockfile 整合性は手動で維持すること。
+フックは Claude Code のエージェント向けである。人間が直接ターミナルで実行する場合はフックを通らないため、`npx` 等を直接使うことは可能。ただし、lockfile の整合性は手動で維持すること。

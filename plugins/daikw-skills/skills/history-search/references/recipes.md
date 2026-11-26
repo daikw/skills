@@ -1,10 +1,10 @@
 # history-search レシピ集
 
-単純なキーワード検索を超えた分析的クエリのための、再利用可能な grep/awk/python レシピ集。
+単純なキーワード検索にとどまらない分析的クエリに使える、再利用可能な grep/awk/python レシピ集。
 
 ## エラー率が高いセッションを探す
 
-会話 jsonl の各行は 1 メッセージ相当の JSON。`is_error` フィールドが true の行数と全行数の比率で判定する。
+会話 jsonl の各行は 1 メッセージ相当の JSON になっている。`is_error` フィールドが true の行数と全行数の比率で判定する。
 
 ```bash
 for f in ~/.claude/projects/*/*.jsonl; do
@@ -15,11 +15,11 @@ for f in ~/.claude/projects/*/*.jsonl; do
 done | sort -rn | head -20
 ```
 
-`grep -c` は無出力（マッチ0件）だと空文字を返すことがあるので `|| echo 0` でフォールバックする。
+`grep -c` は無出力（マッチ 0 件）だと空文字を返すことがあるため、`|| echo 0` でフォールバックする。
 
 ## 同一文字列の異常反復（degeneration）を検出する
 
-モデルが同じトークン列を出力し続けているセッションを探す。「直近 N 行のうち同一文字列が M 回以上連続する」というヒューリスティックが実用的。
+モデルが同じトークン列を出力し続けているセッションを探す。「直近 N 行のうち同一文字列が M 回以上連続する」というヒューリスティックが実用的である。
 
 ```bash
 # 各セッションの assistant テキストから最頻出行を抽出し、出現回数の偏りを見る
@@ -49,7 +49,7 @@ done | sort -rn | head -20
 
 ## 特定期間のセッション一覧
 
-jsonl のファイル名（session UUID）自体には日付情報がないため、mtime かファイル内の最初の timestamp を使う。
+jsonl のファイル名（session UUID）自体には日付情報が含まれないため、mtime またはファイル内の最初の timestamp を使う。
 
 ```bash
 # mtime ベース（ファイルの最終更新日で絞る）
@@ -62,9 +62,9 @@ for f in ~/.claude/projects/*/*.jsonl; do
 done | sort | awk -F'\t' '$1 >= "2026-06-01" && $1 < "2026-07-01"'
 ```
 
-## available-skills 誤検出を避ける
+## available-skills の誤検出を避ける
 
-スキル名や `daikw:` プレフィックスは system-reminder に毎ターン全件注入されるため、単純な `grep -rl "<skill名>"` は「言及」を大量に誤検出する（数百件単位）。実際の起動を数えたいときは以下のいずれかに絞る。
+スキル名や `daikw:` プレフィックスは system-reminder に毎ターン全件注入されるため、単純な `grep -rl "<skill名>"` では「言及」を大量に誤検出してしまう（数百件単位）。実際の起動回数を数えたいときは、以下のいずれかに絞る。
 
 ```bash
 # Skill tool 経由の起動(厳密一致)
