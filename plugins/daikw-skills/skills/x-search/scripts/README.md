@@ -1,7 +1,7 @@
 # x-search CLI source
 
-This directory contains the historical PEP 723 Python implementation of the xAI x_search CLI.
-Its inline `httpx` requirement is a version range. Copying and executing this source can resolve new third-party code; the source is not an approved fresh-install recipe.
+This directory contains the PEP 723 Python implementation of the xAI x_search CLI.
+It uses only the Python standard library (`dependencies = []`), so running it resolves no third-party code. It still needs `uv`, Python 3.12 or newer and, for stored credentials, `dotenvx`.
 
 ## Existing installation
 
@@ -16,7 +16,7 @@ JSON output is requested from the model, not guaranteed to be a raw, validated p
 
 ## Missing installation
 
-Report the missing prerequisite. Establish a pinned, isolated dependency environment and review the actual source and supply-chain requirements before a separate approved installation. Do not use an unverified remote installer or run this ranged-dependency script merely to make the command available.
+Report the missing prerequisite. Installing means placing this reviewed script on PATH and providing credentials, which is a separate approved step. Do not use an unverified remote installer, and do not add dependencies to the script.
 
 ## Cost and scope
 

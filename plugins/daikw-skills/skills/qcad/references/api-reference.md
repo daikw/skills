@@ -1,6 +1,6 @@
 # QCAD ECMAScript API リファレンス（検証済み）
 
-QCAD 3.32.9 Community (macOS) で実機検証した API のみを記載。
+QCAD 3.32.9 Community (macOS) で実機検証した API のみを記載しています。
 
 ## ドキュメント作成（headless）
 
@@ -74,7 +74,7 @@ di.applyOperation(op);
 | 値 | 意味 | 用途 |
 |---|---|---|
 | `false` | エンティティの属性をそのまま保持 | レイヤー・色を指定する場合に必須 |
-| `true` / 省略 | ドキュメントの現在属性で上書き | デフォルト。レイヤーは "0" に強制される |
+| `true` / 省略 | ドキュメントの現在の属性で上書き | デフォルト。レイヤーは "0" に強制される |
 
 ## レイヤー追加
 
@@ -89,7 +89,7 @@ di.applyOperation(layerOp);
 - `RAddObjectOperation` ではなく `RModifyObjectsOperation` を使う
 - レイヤーは先に追加してからエンティティを作成する
 
-### エンティティにレイヤーを割り当て
+### エンティティへのレイヤー割り当て
 
 ```javascript
 entity.setLayerId(doc.getLayerId("LayerName"));
@@ -122,7 +122,7 @@ doc.getLayerId("name")      // レイヤー名 → ID
 new QFileInfo(path).isAbsolute()  // 絶対パス判定
 ```
 
-## 未検証（Pro 限定 or 未テスト）
+## 未検証（Pro 限定または未テスト）
 
 - 寸法（Dimension 系エンティティ）
 - ハッチ（RHatchEntity）

@@ -1,9 +1,9 @@
 ---
 name: move-project
-description: "プロジェクトディレクトリを移動・リネームしたとき、Claude Code と Codex CLI の会話履歴を新しいパスに追跡させる。キーワード: ディレクトリ移動, リネーム, 履歴追跡, プロジェクト移動, move, rename"
+description: "プロジェクトディレクトリを移動・リネームした際、Claude Code と Codex CLI の会話履歴を新しいパスに紐付け直す。キーワード: ディレクトリ移動, リネーム, 履歴追跡, プロジェクト移動, move, rename"
 ---
 
-# move-project - 履歴のディレクトリ移動追跡（Claude Code & Codex）
+# move-project - ディレクトリ移動に伴う履歴の追跡（Claude Code & Codex）
 
 プロジェクトディレクトリを移動・リネームした後、Claude Code と Codex CLI の会話履歴を新しいパスに紐付け直すスキル。
 
@@ -15,7 +15,7 @@ description: "プロジェクトディレクトリを移動・リネームした
 
 ## スクリプト
 
-このスキルの起動時、Claude Code はコンテキスト冒頭に `Base directory for this skill: <path>` という行を必ず注入する。以下のコマンド例の `$SKILL_DIR` は、その行が示す実際のパス（daikw plugin 経由なら `~/.claude/plugins/cache/daikw-skills/daikw/<version>/skills/move-project`、リポジトリを直接 clone して使っている場合は `~/ghq/github.com/daikw/skills/plugins/daikw-skills/skills/move-project` 等、インストール経路によって変わる）に読み替えること。`~/.claude/skills/move-project/` に固定コピーがある前提を置かない。
+このスキルの起動時、Claude Code はコンテキストの冒頭に `Base directory for this skill: <path>` という行を必ず注入する。以下のコマンド例の `$SKILL_DIR` は、その行が示す実際のパスに読み替えること（daikw plugin 経由なら `~/.claude/plugins/cache/daikw-skills/daikw/<version>/skills/move-project`、リポジトリを直接 clone して使っている場合は `~/ghq/github.com/daikw/skills/plugins/daikw-skills/skills/move-project` など、インストール経路によって異なる）。`~/.claude/skills/move-project/` に固定のコピーがある前提は置かないこと。
 
 ```
 $SKILL_DIR/
@@ -26,7 +26,7 @@ $SKILL_DIR/
 
 ## 手順
 
-### 0. まず移行が必要かチェック（--check）
+### 0. まず移行が必要か確認（--check）
 
 ```bash
 # 何が変わるかを確認する（ファイルは変更しない）
@@ -40,13 +40,13 @@ bash "$SKILL_DIR/migrate-codex.sh"  --check /old/path /new/path
 mv /old/path/to/project /new/path/to/project
 ```
 
-### 2. Claude Code 履歴を移行
+### 2. Claude Code の履歴を移行
 
 ```bash
 bash "$SKILL_DIR/migrate-claude.sh" /old/path/to/project /new/path/to/project
 ```
 
-### 3. Codex セッションを移行
+### 3. Codex のセッションを移行
 
 ```bash
 bash "$SKILL_DIR/migrate-codex.sh" /old/path/to/project /new/path/to/project
@@ -71,9 +71,9 @@ cd /new/path/to/project && codex resume
 | | Claude Code | Codex CLI |
 |---|---|---|
 | **保存場所** | `~/.claude/projects/{key}/` | `~/.codex/sessions/YYYY/MM/DD/` |
-| **ディレクトリ命名** | cwd の `/` と `.` を `-` に変換 | 日付ベース（プロジェクト無関係） |
+| **ディレクトリ命名** | cwd の `/` と `.` を `-` に変換 | 日付ベース（プロジェクトとは無関係） |
 | **セッション検索** | ディレクトリ名でフィルタ | `session_meta.payload.cwd` をスキャン |
-| **移行で必要な作業** | ディレクトリ mv + 内部パス置換 | 内部 cwd 置換のみ（dir 移動不要） |
+| **移行で必要な作業** | ディレクトリの移動 + 内部パスの置換 | 内部の cwd の置換のみ（ディレクトリ移動は不要） |
 
 ---
 
@@ -81,6 +81,6 @@ cd /new/path/to/project && codex resume
 
 | 制限 | 詳細 |
 |---|---|
-| `\|` を含むパス非対応 | sed のデリミタ衝突。パス名に `\|` を含む場合は手動対応 |
-| macOS 専用 | `sed -i ''` と `stat -f` が macOS 依存。Linux では要変更 |
+| `\|` を含むパス非対応 | sed のデリミタと衝突する。パス名に `\|` を含む場合は手動対応が必要 |
+| macOS 専用 | `sed -i ''` と `stat -f` が macOS 依存。Linux では変更が必要 |
 | Codex の末尾アンカー | セッション内容の自由テキストに旧パスが残る場合がある（resume には影響なし） |
