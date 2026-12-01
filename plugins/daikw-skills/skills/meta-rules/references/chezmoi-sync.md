@@ -10,7 +10,7 @@
 - [ ] 編集後、source と destination の乖離を確認する（`chezmoi status` 等）
 - [ ] 通常ファイルの変更は source 側へ反映する（`chezmoi re-add <path>` 等）
 - [ ] テンプレート（`.tmpl`）ファイルは source 側を直接編集する
-- [ ] 乖離を解消後、source の git リポジトリで commit する（push は別途承認）
+- [ ] 乖離を解消後、source の git リポジトリで commit する
 
 ## テンプレートファイルの注意点（chezmoi 固有）
 
