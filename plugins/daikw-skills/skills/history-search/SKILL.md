@@ -1,19 +1,21 @@
 ---
 name: history-search
-description: "Claude Code と Codex の会話履歴から、過去の話題、作業場所、再開するセッションを探す。ホストやコンテナなど実行環境によって保存先が異なる履歴の調査にも使う。集計や著者判定では収録範囲と来歴を確認する。履歴の移行は対象外。"
+description: "Claude Code、Codex、Antigravity、Cursor、Pi、OpenCode、Grok、DeepSeek の会話履歴から、過去の話題、作業場所、再開するセッションを探す。ホストやコンテナなど実行環境によって保存先が異なる履歴の調査にも使う。集計や著者判定では収録範囲と来歴を確認する。履歴の移行は対象外。"
 ---
 
 # 会話履歴の検索
 
-Claude Code と Codex の会話履歴を調べる。
-ユーザーが対象を指定していなければ、今回の調査範囲に関係する両方の履歴を確認する。
+Claude Code と Codex を中心に、コーディングエージェントの会話履歴を調べる。
+Antigravity CLI、Cursor、Pi、OpenCode、Grok、DeepSeek の履歴も対象とする。
+ユーザーが対象を指定していなければ、Claude Code と Codex の両方を確認する。
+ほかのハーネスは、依頼や作業の経緯から利用した可能性があるものを加える。どれを使ったか分からないときは、保存先が実在するものを一覧にしてから絞り込む。
 
 ## 検索範囲を確認する
 
 既定パスは候補であり、すべての履歴がそこにあるとは限らない。
 
 - 調査しているホストと、会話が実行された環境を確認する。コンテナや別の実行環境の内部にも履歴があり得る。
-- 実効 `CODEX_HOME`、起動設定、永続化先を確認する。コンテナの場合は volume や bind mount の対応から、コンテナ内の保存先とホスト側の参照先を区別する。個別環境の配置はその運用資料を参照する。
+- 実効 `CODEX_HOME`、起動設定、永続化先を確認する。ほかのハーネスにも `GROK_HOME` のように保存先を変更する設定がある。コンテナの場合は volume や bind mount の対応から、コンテナ内の保存先とホスト側の参照先を区別する。個別環境の配置はその運用資料を参照する。
 - アクセスできる保存先を検索し、検索した範囲と、存在しない・読めない・未取得の範囲を区別する。見えている場所にないことだけで、会話が存在しないとは判断しない。
 - 保存先や元の実行環境を出典に残す。同じ session ID やコンテナ内の `/workspace` だけから、同じ会話やホストの実パスだと推測しない。
 
@@ -47,6 +49,21 @@ rollout はプロジェクト別ではなく日付別。
 作業場所は通常、先頭付近の `session_meta` の `cwd` に記録される。
 版によって形式が異なるため、実際のフィールドを確認する。
 `history.jsonl` は入力履歴、`session_index.jsonl` は名前などの索引だが、全セッションを網羅するとは限らない。
+
+### そのほかのハーネス
+
+| ハーネス | 標準の保存先 | 形式 |
+|---|---|---|
+| Antigravity CLI (`agy`) | `~/.gemini/antigravity-cli/` | 会話ごとの SQLite と、要約・全文索引の SQLite |
+| Cursor (`agent` / `cursor-agent`) | `~/.cursor/projects/<project-key>/agent-transcripts/` | JSONL |
+| Pi (`pi`) | `~/.pi/agent/sessions/--<path>--/` | JSONL |
+| OpenCode (`opencode`) | `~/.local/share/opencode/opencode.db` | SQLite |
+| Grok (`grok`) | `~/.grok/sessions/<encoded-cwd>/<session-id>/` | JSONL |
+| DeepSeek (`dsh`) | 未確認 | 未確認 |
+
+これらを調べる際は、[references/other-harnesses.md](references/other-harnesses.md) を参照する。
+フィールド、検索の入口、確認した版、未確認の範囲はそこにまとめている。
+SQLite は読み取り専用で開く。保存先が未確認のハーネスは、確認できるまで検索した範囲に含めない。
 
 ## 検索例
 
@@ -96,4 +113,5 @@ Codex の保存形式の確認には、公式実装の
 Claude Code は記録された作業場所とセッションを確認し、その環境の `/resume` を使う。
 Codex は session ID に加えて、保存時の state directory と作業場所を確認する。
 コンテナなどで実行された会話は、元の実行条件を確認してから再開先を案内する。
+そのほかのハーネスは、記録された作業場所とセッション ID を確認し、再開方法をその CLI のヘルプや同梱資料で確かめてから案内する。
 検索依頼だけでは再開や投稿を実行しない。
